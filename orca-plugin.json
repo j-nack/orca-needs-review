@@ -1,0 +1,82 @@
+{
+  "manifestVersion": 2,
+  "id": "needs-review",
+  "name": "Needs Review",
+  "version": "0.1.0",
+  "description": "Moves Work Board cards for you: to Needs Review when an agent's reply needs you, back to In Progress when work starts, and to Done when it is closed out. A small AI model runs on your Mac; nothing leaves it.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ],
+  "contributes": {
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "panels": [
+      {
+        "id": "needs-review",
+        "title": "Needs Review",
+        "icon": "bot",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "needs-review.scan",
+        "title": "Needs Review: Check the board now"
+      },
+      {
+        "id": "needs-review.open",
+        "title": "Needs Review: Show status"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "status",
+        "text": "Needs Review",
+        "icon": "bot",
+        "tooltip": "Needs Review",
+        "command": "needs-review.open"
+      }
+    ],
+    "settings": [
+      {
+        "key": "moveCards",
+        "title": "Move cards",
+        "description": "Off: only log what it would do (preview).",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "model",
+        "title": "Model",
+        "description": "Auto picks the 4B model on Macs with 24 GB of memory or less, 9B above.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "Qwen3.5-4B-Q4_K_M.gguf",
+          "Qwen3.5-9B-Q4_K_M.gguf"
+        ],
+        "enumLabels": [
+          "Auto",
+          "Small (Qwen3.5 4B, 2.7 GB)",
+          "Standard (Qwen3.5 9B, 5.3 GB)"
+        ]
+      }
+    ]
+  }
+}

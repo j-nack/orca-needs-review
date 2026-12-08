@@ -1,0 +1,205 @@
+// Needs Review: the plugin worker. Orca keeps it running while the plugin is enabled
+// (it owns a status bar item). It checks the board every 30 seconds and right after an agent
+// starts working, and runs the local model only when a reply needs classifying.
+import { existsSync } from 'node:fs'
+import { mkdir, readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { Orca } from './orca.mjs'
+import { runScan } from './watch.mjs'
+import { LocalClassifier, LocalBackoff, memoryBytes } from './classifier.mjs'
+import { MODELS, recommendedModel, ensureRuntime, ensureModel, status as installStatus, runtimeServerPath, modelPath } from './provision.mjs'
+
+const DATA_DIR = join(homedir(), 'Library/Application Support/Orca Needs Review Plugin')
+// An older script-based copy of this watcher; when present, this plugin only previews so the two never fight.
+const LEGACY_JOB = join(homedir(), 'Library/LaunchAgents/local.orca.needs-review.plist')
+const SCAN_EVERY_MS = 30_000
+const SETTLE_MS = 1500
+const DIRECT = new Set(['todo', 'completed'])
+
+export default function activate(orca) {
+  const client = new Orca()
+  const instantQueue = new Set()
+  const lastAgentState = new Map()
+  let memory = 0
+  let download = null      // { file, received, total, controller }
+  let lastScan = null
+  let scanning = false
+  let again = false
+  let settleTimer = null
+  let disposed = false
+
+  const log = (line) => orca.log(line)
+
+  async function settings() {
+    const all = await orca.settings.get().catch(() => ({}))
+    return { moveCards: all.moveCards !== false, model: typeof all.model === 'string' ? all.model : 'auto' }
+  }
+
+  async function chosenModel() {
+    const { model } = await settings()
+    return MODELS[model] ? model : recommendedModel(memory)
+  }
+
+  const supported = () => process.platform === 'darwin' && process.arch === 'arm64'
+
+  async function currentStatus() {
+    const model = await chosenModel()
+    const installed = await installStatus(DATA_DIR)
+    const ready = installed.runtime && installed.models[model]
+    const { moveCards } = await settings()
+    let mode, reason = null
+    if (!supported()) { mode = 'unsupported'; reason = 'Needs a Mac with Apple silicon (M1 or later).' }
+    else if (download) mode = 'downloading'
+    else if (!ready) mode = 'setup'
+    else if (existsSync(LEGACY_JOB)) { mode = 'preview'; reason = 'The older script version of this watcher is installed on this Mac, so this plugin only previews.' }
+    else if (!moveCards) { mode = 'preview'; reason = 'Move cards is off in Settings.' }
+    else mode = 'active'
+    return {
+      mode, reason,
+      memoryGb: Math.round(memory / 1024 ** 3),
+      model, modelLabel: MODELS[model].label, modelBytes: MODELS[model].bytes,
+      installed: { runtime: installed.runtime, model: Boolean(installed.models[model]) },
+      download: download && { file: download.file, received: download.received, total: download.total },
+      lastScan, dataDir: DATA_DIR,
+    }
+  }
+
+  async function publish() {
+    const s = await currentStatus()
+    orca.panels.post('status.changed', s)
+    const text = {
+      unsupported: 'Needs Review: not supported', setup: 'Needs Review: set up',
+      downloading: s.download ? `Needs Review: downloading ${Math.floor(100 * s.download.received / (s.download.total || 1))}%` : 'Needs Review: downloading',
+      preview: 'Needs Review: preview', active: 'Needs Review',
+    }[s.mode]
+    const tone = { unsupported: 'danger', setup: 'warning', downloading: 'accent', preview: 'neutral', active: 'success' }[s.mode]
+    const errorTone = s.lastScan?.error ? 'warning' : tone
+    orca.host.call('statusBar.update', { id: 'status', text, tone: errorTone,
+      tooltip: s.reason || (s.lastScan?.error ? `Last check failed: ${s.lastScan.error}` : 'Needs Review is watching the board') }).catch(() => {})
+    return s
+  }
+
+  async function startDownload() {
+    if (download || !supported()) return publish()
+    const model = await chosenModel()
+    const controller = new AbortController()
+    download = { file: 'llama.cpp', received: 0, total: 0, controller }
+    let lastPost = 0
+    const onProgress = ({ file, received, total }) => {
+      Object.assign(download, { file, received, total })
+      if (Date.now() - lastPost > 500) { lastPost = Date.now(); publish() }
+    }
+    ;(async () => {
+      try {
+        await mkdir(DATA_DIR, { recursive: true, mode: 0o700 })
+        await ensureRuntime(DATA_DIR, { onProgress, signal: controller.signal })
+        await ensureModel(DATA_DIR, model, { onProgress, signal: controller.signal })
+        log(`setup complete model=${model}`)
+        download = null
+        schedule(0)
+      } catch (error) {
+        log(`setup failed: ${error?.message || error}`)
+        lastScan = { at: Date.now(), counts: {}, error: controller.signal.aborted ? 'Download cancelled' : `Download failed: ${error?.message || error}` }
+        download = null
+      }
+      publish()
+    })()
+    return publish()
+  }
+
+  async function scan() {
+    const s = await currentStatus()
+    if (s.mode === 'unsupported' || s.mode === 'setup' || s.mode === 'downloading') return
+    if (scanning) { again = true; return }
+    scanning = true
+    const apply = s.mode === 'active'
+    const state = { value: null }
+    const classifier = new LocalClassifier(runtimeServerPath(DATA_DIR), modelPath(DATA_DIR, s.model), {
+      lockPath: join(DATA_DIR, 'classifier.lock'),
+      backoffFor: apply ? (st, save) => new LocalBackoff(st, save) : null,
+    })
+    try {
+      const counts = await runScan({
+        dataDir: DATA_DIR, orca: client, classifier, apply, log,
+        takeInstantResumes: () => { const ids = [...instantQueue]; instantQueue.clear(); return ids },
+      })
+      lastScan = { at: Date.now(), counts, error: null }
+      const moved = ['promoted', 'resumed', 'restored', 'reopened', 'started', 'completed', 'instant_reverted', 'errors']
+        .filter((k) => counts[k])
+      if (moved.length) log(`scan ${JSON.stringify(counts)}`)
+    } catch (error) {
+      lastScan = { at: Date.now(), counts: {}, error: String(error?.message || error) }
+      log(`scan failed: ${lastScan.error}`)
+    } finally {
+      await classifier.close?.().catch?.(() => {})
+      scanning = false
+      publish()
+      if (again && !disposed) { again = false; schedule(SETTLE_MS) }
+    }
+  }
+
+  function schedule(delay) {
+    clearTimeout(settleTimer)
+    settleTimer = setTimeout(() => { scan() }, delay)
+  }
+
+  async function watcherOwnsReview(workspaceId) {
+    try {
+      const state = JSON.parse(await readFile(join(DATA_DIR, 'state.json'), 'utf8'))
+      return Boolean(state.reviews && state.reviews[workspaceId])
+    } catch { return false }
+  }
+
+  // A turn just started: move the card to In Progress now instead of on the next check.
+  async function moveDirect(workspaceId) {
+    const card = await client.worktree(workspaceId).catch(() => null)
+    const from = card?.workspaceStatus
+    if (!card || card.isArchived) return
+    if (from === 'in-review') {
+      if (!(await watcherOwnsReview(workspaceId))) return
+      instantQueue.add(workspaceId)
+    } else if (!DIRECT.has(from)) return
+    await client.setStatus(workspaceId, 'in-progress')
+    log(`direct_move from=${from} workspace=${workspaceId}`)
+  }
+
+  orca.panels.handle('status.get', () => publish())
+  orca.panels.handle('setup.download', () => startDownload())
+  orca.panels.handle('setup.cancel', () => { download?.controller.abort(); return publish() })
+  orca.panels.handle('scan.now', async () => { await scan(); return publish() })
+  orca.commands.register('needs-review.scan', async () => { await scan(); const s = await publish(); return s.lastScan?.error ? `Check failed: ${s.lastScan.error}` : 'Board checked.' })
+  orca.commands.register('needs-review.open', async () => {
+    const s = await publish()
+    return s.reason || `Needs Review: ${s.mode}. Open the Needs Review panel in the right sidebar for details.`
+  })
+
+  const events = orca.events.on('agent.status.changed', async (event) => {
+    const key = event.paneKey || event.terminalId || event.sessionId || 'unknown'
+    const before = lastAgentState.get(key)
+    lastAgentState.set(key, event.state)
+    if (event.state === before) return
+    const s = await currentStatus()
+    if (event.state === 'working' && event.workspaceId && s.mode === 'active') {
+      await moveDirect(event.workspaceId).catch((e) => log(`direct_move_error ${e?.message || e}`))
+    }
+    schedule(SETTLE_MS)
+  })
+
+  ;(async () => {
+    memory = (await memoryBytes()) || 0
+    await publish()
+    schedule(2000)
+  })()
+  const interval = setInterval(() => { scan() }, SCAN_EVERY_MS)
+
+  return {
+    dispose() {
+      disposed = true
+      clearInterval(interval)
+      clearTimeout(settleTimer)
+      download?.controller.abort()
+      events?.dispose?.()
+    },
+  }
+}
