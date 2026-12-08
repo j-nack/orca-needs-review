@@ -27,7 +27,7 @@ Orca lists what the plugin can do and asks you to approve it. Then open the **Ne
 | Your Mac's memory | Model | Download |
 | --- | --- | --- |
 | 24 GB or less | Qwen3.5 4B (Q4_K_M) | 2.7 GB |
-| More than 24 GB | Qwen3.5 9B (Q4_K_M) | 5.3 GB |
+| More than 24 GB | Qwen3.5 9B (Q4_K_M) | 5.7 GB |
 
 You can override the choice in Settings → Plugins → Needs Review. Files come from the official [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and [Hugging Face](https://huggingface.co/unsloth), and each is checked against a pinned SHA-256 fingerprint before use.
 

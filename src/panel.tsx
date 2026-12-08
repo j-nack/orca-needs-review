@@ -8,7 +8,7 @@ import type { Status } from './protocol'
 const status = atom<Status | null>(null)
 const busy = atom(false)
 
-const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
+const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`
 
 async function call(name: 'setup.download' | 'setup.cancel' | 'scan.now') {
   set(busy, true)
