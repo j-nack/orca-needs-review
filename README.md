@@ -19,7 +19,7 @@ A small AI model (Qwen3.5, via llama.cpp) reads each finished reply **on your Ma
 ## Install
 
 ```sh
-orca plugin install jnackenson/orca-needs-review
+orca plugin install j-nack/orca-needs-review
 ```
 
 Orca lists what the plugin can do and asks you to approve it. Then open the **Needs Review** panel in the right sidebar and press **Download**. The plugin picks the model by memory:
@@ -48,12 +48,12 @@ The plugin's worker checks the board every 30 seconds while Orca is open, and ag
 | `state.json` | Which turns it has already read, and which cards it put in Needs Review. |
 | `runtime/`, `model/` | llama.cpp and the model file. |
 
-Plugin logs: `orca plugin logs jnackenson.needs-review`.
+Plugin logs: `orca plugin logs j-nack.needs-review`.
 
 ## Uninstall
 
 ```sh
-orca plugin uninstall jnackenson.needs-review
+orca plugin uninstall j-nack.needs-review
 rm -rf ~/Library/Application\ Support/Orca\ Needs\ Review\ Plugin
 ```
 

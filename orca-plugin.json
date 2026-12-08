@@ -3,7 +3,10 @@
   "id": "needs-review",
   "name": "Needs Review",
   "version": "0.1.0",
+  "publisher": "j-nack",
   "description": "Moves Work Board cards for you: to Needs Review when an agent's reply needs you, back to In Progress when work starts, and to Done when it is closed out. A small AI model runs on your Mac; nothing leaves it.",
+  "license": "MIT",
+  "repository": "https://github.com/j-nack/orca-needs-review",
   "engines": {
     "orca": ">=1.4.248"
   },

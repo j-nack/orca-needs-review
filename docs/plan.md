@@ -31,4 +31,4 @@ The author's Python watcher: watch.py, classifier.py, provision.py, evaluate.py 
 2. Worker, panel, manifest, README; `orca plugin validate/check/test`.
 3. Dev-load on this Mac in preview mode (legacy watcher present) and confirm it logs the same decisions the live watcher makes.
 4. Clean-account test: needs a second macOS login with Orca installed (Josh creates it).
-5. Push to github.com/jnackenson/orca-needs-review, tag v0.1.0, `orca-plugin` topic, submit the catalog entry.
+5. Push to github.com/j-nack/orca-needs-review, tag v0.1.0, `orca-plugin` topic, submit the catalog entry.
