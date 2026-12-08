@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { Orca } from './orca.mjs'
 import { runScan } from './watch.mjs'
 import { LocalClassifier, LocalBackoff, memoryBytes } from './classifier.mjs'
-import { MODELS, recommendedModel, ensureRuntime, ensureModel, status as installStatus, runtimeServerPath, modelPath } from './provision.mjs'
+import { MODELS, recommendedModel, ensureRuntime, ensureModel, status as installStatus, serverPath, modelPath } from './provision.mjs'
+
+const LABELS = { 'Qwen3.5-4B-Q4_K_M.gguf': 'Small (Qwen3.5 4B)', 'Qwen3.5-9B-Q4_K_M.gguf': 'Standard (Qwen3.5 9B)' }
 
 const DATA_DIR = join(homedir(), 'Library/Application Support/Orca Needs Review Plugin')
 // An older script-based copy of this watcher; when present, this plugin only previews so the two never fight.
@@ -58,7 +60,7 @@ export default function activate(orca) {
     return {
       mode, reason,
       memoryGb: Math.round(memory / 1024 ** 3),
-      model, modelLabel: MODELS[model].label, modelBytes: MODELS[model].bytes,
+      model, modelLabel: LABELS[model] || model, modelBytes: MODELS[model].bytes,
       installed: { runtime: installed.runtime, model: Boolean(installed.models[model]) },
       download: download && { file: download.file, received: download.received, total: download.total },
       lastScan, dataDir: DATA_DIR,
@@ -114,10 +116,11 @@ export default function activate(orca) {
     if (scanning) { again = true; return }
     scanning = true
     const apply = s.mode === 'active'
-    const state = { value: null }
-    const classifier = new LocalClassifier(runtimeServerPath(DATA_DIR), modelPath(DATA_DIR, s.model), {
+    // Built per scan; runScan closes it (and the model process) when the scan ends.
+    const classifier = ({ state, save, apply: applying, recheck }) => new LocalClassifier(serverPath(DATA_DIR), modelPath(DATA_DIR, s.model), {
       lockPath: join(DATA_DIR, 'classifier.lock'),
-      backoffFor: apply ? (st, save) => new LocalBackoff(st, save) : null,
+      backoff: applying && !recheck ? new LocalBackoff(state, save) : null,
+      log,
     })
     try {
       const counts = await runScan({
@@ -132,7 +135,6 @@ export default function activate(orca) {
       lastScan = { at: Date.now(), counts: {}, error: String(error?.message || error) }
       log(`scan failed: ${lastScan.error}`)
     } finally {
-      await classifier.close?.().catch?.(() => {})
       scanning = false
       publish()
       if (again && !disposed) { again = false; schedule(SETTLE_MS) }
