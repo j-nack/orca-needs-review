@@ -6,7 +6,7 @@ Keeps your Orca Work Board up to date while your agents work:
 - **Back to In Progress** within about a second when a new turn starts on that card.
 - **To Done** when the latest reply confirms the work is closed out (for example, a merge you asked for is finished and nothing is left).
 
-Routine status answers and acknowledgements stay out of the queue. Cards you move by hand keep their column.
+Routine status answers and acknowledgements stay out of the queue. A card you move by hand keeps its column until an agent on it starts a new turn; then it goes to In Progress, as above.
 
 A small AI model (Qwen3.5, via llama.cpp) reads each finished reply **on your Mac**. Nothing is sent anywhere.
 
@@ -14,7 +14,7 @@ A small AI model (Qwen3.5, via llama.cpp) reads each finished reply **on your Ma
 
 - macOS on Apple silicon (M1 or later)
 - Orca 1.4.248 or later
-- 3 to 6 GB of free disk space for the model
+- 3 to 6 GB of free disk space for the model (it checks before downloading)
 
 ## Install
 

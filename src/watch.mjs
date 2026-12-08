@@ -241,13 +241,13 @@ export class ReviewWatcher {
     return typeof classify === 'function' ? classify(turn) : classify.classify(turn);
   }
 
+  // Preview logs too, marked preview: true, so it shows what it would have done.
   async recordEvent(event, workspace, worktree, sessions, details = {}) {
-    if (this.apply) {
-      await this.audit({
-        event, workspace: worktree.displayName || workspace,
-        worktree_id: workspace, sessions: sortedArray(sessions), ...details,
-      });
-    }
+    await this.audit({
+      event, workspace: worktree.displayName || workspace,
+      worktree_id: workspace, sessions: sortedArray(sessions), ...details,
+      ...(this.apply ? {} : { preview: true }),
+    });
   }
 
   async scan({ recheck = false, workspaces = null } = {}) {
@@ -758,10 +758,11 @@ const NOTABLE = ['promoted', 'resumed', 'restored', 'reopened', 'started', 'comp
 export async function runScan({
   dataDir, orca, classifier, apply = false, recheck = false, workspaces = null, takeInstantResumes = null,
   log = () => {}, quiet = true, includeExisting = false, model = null, policy = POLICY,
+  stateFile = 'state.json', persist = apply,
 } = {}) {
   if (workspaces && !recheck) throw new Error('workspaces requires recheck');
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
-  const path = join(dataDir, 'state.json');
+  const path = join(dataDir, stateFile);
   let savedState;
   try {
     savedState = await readFile(path, 'utf8');
@@ -774,8 +775,8 @@ export async function runScan({
 
   const save = async () => {
     const updated = pyJson(state);
-    if (apply && updated !== savedState) {
-      const temporary = join(dataDir, 'state.tmp');
+    if (persist && updated !== savedState) {
+      const temporary = join(dataDir, `${stateFile}.tmp`);
       await writeFile(temporary, updated, 'utf8');
       await rename(temporary, path);
       savedState = updated;

@@ -47,7 +47,7 @@ export default function Panel() {
             This Mac has {s.memoryGb} GB of memory, so the recommended model is {s.modelLabel} ({gb(s.modelBytes)}).
             It runs on this Mac only: your agents' replies never leave it.
           </Text>
-          <Text muted size="xs">Downloads llama.cpp (about 40 MB) from GitHub and the model from Hugging Face, and checks each file's fingerprint.</Text>
+          <Text muted size="xs">Downloads llama.cpp (17 MB) from GitHub and the model from Hugging Face, and checks each file's fingerprint.</Text>
           <Button icon="download" disabled={working} onPress={() => call('setup.download')}>
             Download ({gb(s.modelBytes)})
           </Button>

@@ -1,6 +1,8 @@
 // Client for the `orca` command-line tool: board reads/writes and agent transcripts.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 export const BUNDLED_ORCA = '/Applications/Orca.app/Contents/Resources/bin/orca';
 const TIMEOUT_MS = 12_000;
@@ -12,8 +14,16 @@ export class OrcaError extends Error {
   }
 }
 
-export function defaultOrcaPath() {
-  return existsSync(BUNDLED_ORCA) ? BUNDLED_ORCA : 'orca';
+// The CLI inside Orca.app: the app running this worker first, then the usual install folders,
+// then whatever `orca` is on PATH.
+export function defaultOrcaPath({ execPath = process.execPath, exists = existsSync } = {}) {
+  const app = /^(.*?\.app)\/Contents\//.exec(execPath || '');
+  const candidates = [
+    app && join(app[1], 'Contents/Resources/bin/orca'),
+    BUNDLED_ORCA,
+    join(homedir(), 'Applications/Orca.app/Contents/Resources/bin/orca'),
+  ].filter(Boolean);
+  return candidates.find((path) => exists(path)) || 'orca';
 }
 
 export function selector(workspace) {

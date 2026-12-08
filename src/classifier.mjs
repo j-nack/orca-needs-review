@@ -4,7 +4,7 @@
 
 import { spawn, execFile } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { mkdtemp, rm, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, open, readFile, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export const REVIEW_DECISIONS = Object.freeze(["reply_needed", "review_needed", "pending_merge"]);
@@ -195,6 +195,30 @@ export function parseDecision(response, decisions) {
   return decision;
 }
 
+// llama-server processes this worker started. Killed when the worker exits, so a worker that Orca
+// stops in the middle of a check does not leave the model holding memory.
+const LIVE = new Set();
+let exitHooked = false;
+function hookExit() {
+  if (exitHooked) return;
+  exitHooked = true;
+  const killAll = () => { for (const child of LIVE) { try { child.kill("SIGKILL"); } catch {} } };
+  process.once("exit", killAll);
+  for (const signal of ["SIGTERM", "SIGHUP"]) {
+    process.once(signal, () => { killAll(); process.exit(0); });
+  }
+}
+
+// A server left over from a worker that was killed outright (SIGKILL): stop it if it is still llama-server.
+async function killStrayServer(pidPath) {
+  const pid = Number((await readFile(pidPath, "utf8").catch(() => "")).trim());
+  await unlink(pidPath).catch(() => {});
+  if (!Number.isInteger(pid) || pid <= 0 || !processAlive(pid)) return;
+  const name = await new Promise((resolve) => execFile("/bin/ps", ["-o", "comm=", "-p", String(pid)],
+    (error, stdout) => resolve(error ? "" : String(stdout).trim())));
+  if (name.endsWith("llama-server")) { try { process.kill(pid, "SIGKILL"); } catch {} }
+}
+
 function processAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -236,6 +260,7 @@ export class LocalClassifier {
   async close() {
     const child = this.process;
     this.process = null;
+    if (child !== null) LIVE.delete(child);
     if (child !== null && child.exitCode === null && child.signalCode === null && !child._failedToSpawn) {
       const exited = new Promise((resolve) => child.once("exit", resolve));
       child.kill("SIGTERM");
@@ -250,6 +275,7 @@ export class LocalClassifier {
       this.directory = null;
     }
     this.socket = null;
+    if (this.lockPath !== null && this.lockHeld) await unlink(`${this.lockPath}.server`).catch(() => {});
     await this.releaseLock();
   }
 
@@ -263,6 +289,7 @@ export class LocalClassifier {
         const handle = await open(this.lockPath, "wx", 0o600);
         try { await handle.writeFile(String(process.pid)); } finally { await handle.close(); }
         this.lockHeld = true;
+        await killStrayServer(`${this.lockPath}.server`);
         return;
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
@@ -313,8 +340,11 @@ export class LocalClassifier {
       this.directory = await mkdtemp("/tmp/orca-review-");
       this.socket = `${this.directory}/model.sock`;
       const [command, ...args] = this.serverCommand();
+      hookExit();
       const child = spawn(command, args, { stdio: "ignore" });
       this.process = child;
+      LIVE.add(child);
+      if (this.lockPath !== null && child.pid) await writeFile(`${this.lockPath}.server`, String(child.pid), { mode: 0o600 });
       let exited = false;
       child.once("exit", () => { exited = true; });
       child.once("error", () => { exited = true; child._failedToSpawn = true; });

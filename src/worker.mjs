@@ -21,13 +21,17 @@ const DIRECT = new Set(['todo', 'completed'])
 
 export default function activate(orca) {
   const client = new Orca()
+  // No card moves once the plugin is turned off, even from a check that was already running.
+  const setStatus = client.setStatus.bind(client)
+  client.setStatus = (...args) => (disposed ? Promise.reject(new Error('plugin stopped')) : setStatus(...args))
   const instantQueue = new Set()
   const lastAgentState = new Map()
   let memory = 0
   let download = null      // { file, received, total, controller }
   let lastScan = null
-  let scanning = false
+  let scanning = null      // the running check's promise
   let again = false
+  let classifierNow = null  // the model client of the running check, closed on dispose
   let settleTimer = null
   let disposed = false
 
@@ -54,7 +58,7 @@ export default function activate(orca) {
     if (!supported()) { mode = 'unsupported'; reason = 'Needs a Mac with Apple silicon (M1 or later).' }
     else if (download) mode = 'downloading'
     else if (!ready) mode = 'setup'
-    else if (existsSync(LEGACY_JOB)) { mode = 'preview'; reason = 'The older script version of this watcher is installed on this Mac, so this plugin only previews.' }
+    else if (existsSync(LEGACY_JOB)) { mode = 'preview'; reason = 'A script-based copy of this watcher (launchd job local.orca.needs-review) runs on this Mac, so this plugin only previews.' }
     else if (!moveCards) { mode = 'preview'; reason = 'Move cards is off in Settings.' }
     else mode = 'active'
     return {
@@ -110,21 +114,39 @@ export default function activate(orca) {
     return publish()
   }
 
-  async function scan() {
+  // Runs a check, or if one is running, asks for another right after it.
+  function scan() {
+    if (disposed) return Promise.resolve()
+    if (scanning) { again = true; return scanning }
+    scanning = runOnce().finally(() => {
+      scanning = null
+      if (again && !disposed) { again = false; schedule(SETTLE_MS) }
+    })
+    return scanning
+  }
+
+  // For "Check the board now": wait out a running check, then run a fresh one.
+  async function scanNow() {
+    while (scanning) await scanning.catch(() => {})
+    await scan()
+  }
+
+  async function runOnce() {
     const s = await currentStatus()
     if (s.mode === 'unsupported' || s.mode === 'setup' || s.mode === 'downloading') return
-    if (scanning) { again = true; return }
-    scanning = true
     const apply = s.mode === 'active'
     // Built per scan; runScan closes it (and the model process) when the scan ends.
-    const classifier = ({ state, save, apply: applying, recheck }) => new LocalClassifier(serverPath(DATA_DIR), modelPath(DATA_DIR, s.model), {
+    const classifier = ({ state, save, apply: applying, recheck }) => (classifierNow = new LocalClassifier(serverPath(DATA_DIR), modelPath(DATA_DIR, s.model), {
       lockPath: join(DATA_DIR, 'classifier.lock'),
       backoff: applying && !recheck ? new LocalBackoff(state, save) : null,
       log,
-    })
+    }))
     try {
       const counts = await runScan({
         dataDir: DATA_DIR, orca: client, classifier, apply, log,
+        // Preview keeps its own memory of what it has read, so it logs each new reply once
+        // and switching to active starts from a clean state.json.
+        stateFile: apply ? 'state.json' : 'preview-state.json', persist: true,
         takeInstantResumes: () => { const ids = [...instantQueue]; instantQueue.clear(); return ids },
       })
       lastScan = { at: Date.now(), counts, error: null }
@@ -135,15 +157,14 @@ export default function activate(orca) {
       lastScan = { at: Date.now(), counts: {}, error: String(error?.message || error) }
       log(`scan failed: ${lastScan.error}`)
     } finally {
-      scanning = false
-      publish()
-      if (again && !disposed) { again = false; schedule(SETTLE_MS) }
+      classifierNow = null
+      if (!disposed) publish()
     }
   }
 
   function schedule(delay) {
     clearTimeout(settleTimer)
-    settleTimer = setTimeout(() => { scan() }, delay)
+    if (!disposed) settleTimer = setTimeout(() => { scan() }, delay)
   }
 
   async function watcherOwnsReview(workspaceId) {
@@ -169,8 +190,8 @@ export default function activate(orca) {
   orca.panels.handle('status.get', () => publish())
   orca.panels.handle('setup.download', () => startDownload())
   orca.panels.handle('setup.cancel', () => { download?.controller.abort(); return publish() })
-  orca.panels.handle('scan.now', async () => { await scan(); return publish() })
-  orca.commands.register('needs-review.scan', async () => { await scan(); const s = await publish(); return s.lastScan?.error ? `Check failed: ${s.lastScan.error}` : 'Board checked.' })
+  orca.panels.handle('scan.now', async () => { await scanNow(); return publish() })
+  orca.commands.register('needs-review.scan', async () => { await scanNow(); const s = await publish(); return s.lastScan?.error ? `Check failed: ${s.lastScan.error}` : 'Board checked.' })
   orca.commands.register('needs-review.open', async () => {
     const s = await publish()
     return s.reason || `Needs Review: ${s.mode}. Open the Needs Review panel in the right sidebar for details.`
@@ -196,12 +217,15 @@ export default function activate(orca) {
   const interval = setInterval(() => { scan() }, SCAN_EVERY_MS)
 
   return {
-    dispose() {
+    async dispose() {
       disposed = true
       clearInterval(interval)
       clearTimeout(settleTimer)
       download?.controller.abort()
       events?.dispose?.()
+      // Stop the model now; the running check then fails its remaining replies and makes no more moves.
+      await classifierNow?.close().catch(() => {})
+      await scanning?.catch(() => {})
     },
   }
 }

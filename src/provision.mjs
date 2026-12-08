@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, open, rename, rm, stat, unlink } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rename, rm, stat, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { LOW_MEMORY_MODEL_NAME, STANDARD_MODEL_NAME, modelNameFor } from "./classifier.mjs";
 
@@ -142,6 +142,7 @@ async function fetchInto(url, partPath, { file, total, onProgress, signal, fetch
  */
 export async function download(url, destination, expectedHash, {
   file = destination.split("/").pop(), total = null, onProgress = null, signal = null, fetchImpl = fetch,
+  retryDelaysMs = [2000, 5000, 10000],
 } = {}) {
   if (!url.startsWith("https:")) throw new Error(`Refusing non-HTTPS download for ${file}`);
   const partPath = `${destination}.part`;
@@ -157,6 +158,7 @@ export async function download(url, destination, expectedHash, {
     } catch (error) {
       lastError = error;
       if (signal?.aborted) throw error;
+      if (attempt < RETRIES) await pause(retryDelaysMs[attempt] ?? 0, signal);
     }
   }
   if (lastError) throw lastError;
@@ -168,6 +170,22 @@ export async function download(url, destination, expectedHash, {
   }
   await rename(partPath, destination);
   return destination;
+}
+
+function pause(ms, signal) {
+  if (!ms) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
+/** Free bytes on the volume holding path, or null when unknown. */
+export async function freeBytes(path) {
+  try {
+    const s = await statfs(path);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch { return null; }
 }
 
 function untar(archive, directory) {
@@ -220,6 +238,13 @@ export async function ensureModel(dataDir, name, opts = {}) {
   const destination = modelPath(dataDir, name);
   if (await isFile(destination)) return destination;
   await mkdir(join(dataDir, "model"), { recursive: true, mode: 0o700 });
+  if (!opts.url) {
+    const needed = entry.bytes - ((await fileSize(`${destination}.part`)) || 0) + 500e6;
+    const free = await (opts.freeBytes ?? freeBytes)(join(dataDir, "model"));
+    if (free !== null && free < needed) {
+      throw new Error(`Not enough free disk space: the model needs ${(needed / 1e9).toFixed(1)} GB and ${(free / 1e9).toFixed(1)} GB is free`);
+    }
+  }
   await download(opts.url ?? entry.url, destination, opts.sha256 ?? entry.sha256, {
     file: name, total: opts.url ? null : entry.bytes,
     onProgress: opts.onProgress, signal: opts.signal, fetchImpl: opts.fetchImpl ?? fetch,

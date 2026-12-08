@@ -237,3 +237,23 @@ test("ensureRuntime rejects a release without llama-server", async () => {
     await rm(src, { recursive: true, force: true });
   }
 });
+
+import { defaultOrcaPath } from '../src/orca.mjs';
+test('finds the orca CLI inside the app that runs the worker', () => {
+  const seen = [];
+  const path = defaultOrcaPath({ execPath: '/Volumes/Apps/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper', exists: (p) => { seen.push(p); return p.startsWith('/Volumes/Apps/Orca.app/Contents/Resources'); } });
+  assert.equal(path, '/Volumes/Apps/Orca.app/Contents/Resources/bin/orca');
+  assert.equal(defaultOrcaPath({ execPath: '/usr/local/bin/node', exists: () => false }), 'orca');
+});
+
+test('refuses to start a model download that will not fit on disk', async () => {
+  const dir = await tempDir();
+  try {
+    await assert.rejects(
+      ensureModel(dir, LOW_MEMORY_MODEL_NAME, { ...APPLE, freeBytes: async () => 1e9, fetchImpl: () => { throw new Error('should not fetch'); } }),
+      /Not enough free disk space/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

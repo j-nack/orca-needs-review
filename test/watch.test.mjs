@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DecisionLog, ReviewWatcher, Turn, digest, latestTurn, pyJson } from '../src/watch.mjs';
+import { DecisionLog, ReviewWatcher, Turn, digest, latestTurn, pyJson, runScan } from '../src/watch.mjs';
 import { Orca, OrcaError } from '../src/orca.mjs';
 
 const copy = (object) => ({ ...object });
@@ -874,6 +874,34 @@ describe('port details', () => {
       assert.equal(last.policy, 'completed-work-v3-public');
     } finally {
       await rm(temp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('runScan preview', () => {
+  test('remembers what it read in its own state file, so each new reply is classified and logged once', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'nr-preview-'));
+    try {
+      const orca = new OrcaFixture();
+      let calls = 0;
+      const classifier = { classify: async () => { calls += 1; return 'pending_merge'; }, modelName: 'fake' };
+      const opts = { dataDir: dir, orca, classifier, apply: false, stateFile: 'preview-state.json', persist: true };
+      await runScan(opts); // seeds the existing turn
+      const seeded = JSON.parse(await readFile(join(dir, 'preview-state.json'), 'utf8'));
+      orca.session.updatedAt = seeded.started_at + 100;
+      orca.session.lastAssistantMessage = 'PR #17 is open and green.';
+      orca.turn = new Turn('Open another PR.', 'PR #17 is open and green.');
+      const first = await runScan(opts);
+      const second = await runScan(opts);
+      assert.equal(calls, 1);
+      assert.equal(first.would_promote, 1);
+      assert.equal(second.would_promote, undefined);
+      assert.equal(orca.moves, 0);
+      await assert.rejects(readFile(join(dir, 'state.json'), 'utf8'));
+      const log = await readFile(join(dir, 'decisions.jsonl'), 'utf8');
+      assert.match(log, /"preview": true/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
