@@ -1,4 +1,4 @@
-// Needs Review: the plugin worker. Orca keeps it running while the plugin is enabled
+// Status Updater: the plugin worker. Orca keeps it running while the plugin is enabled
 // (it owns a status bar item). It checks the board every 30 seconds and right after an agent
 // starts working, and runs the local model only when a reply needs classifying.
 import { existsSync } from 'node:fs'
@@ -12,7 +12,7 @@ import { MODELS, recommendedModel, ensureRuntime, ensureModel, status as install
 
 const LABELS = { 'Qwen3.5-4B-Q4_K_M.gguf': 'Small (Qwen3.5 4B)', 'Qwen3.5-9B-Q4_K_M.gguf': 'Standard (Qwen3.5 9B)' }
 
-const DATA_DIR = join(homedir(), 'Library/Application Support/Orca Needs Review Plugin')
+const DATA_DIR = join(homedir(), 'Library/Application Support/Orca Status Updater')
 // An older script-based copy of this watcher; when present, this plugin only previews so the two never fight.
 const LEGACY_JOB = join(homedir(), 'Library/LaunchAgents/local.orca.needs-review.plist')
 const SCAN_EVERY_MS = 30_000
@@ -75,14 +75,14 @@ export default function activate(orca) {
     const s = await currentStatus()
     orca.panels.post('status.changed', s)
     const text = {
-      unsupported: 'Needs Review: not supported', setup: 'Needs Review: set up',
-      downloading: s.download ? `Needs Review: downloading ${Math.floor(100 * s.download.received / (s.download.total || 1))}%` : 'Needs Review: downloading',
-      preview: 'Needs Review: preview', active: 'Needs Review',
+      unsupported: 'Status Updater: not supported', setup: 'Status Updater: set up',
+      downloading: s.download ? `Status Updater: downloading ${Math.floor(100 * s.download.received / (s.download.total || 1))}%` : 'Status Updater: downloading',
+      preview: 'Status Updater: preview', active: 'Status Updater',
     }[s.mode]
     const tone = { unsupported: 'danger', setup: 'warning', downloading: 'accent', preview: 'neutral', active: 'success' }[s.mode]
     const errorTone = s.lastScan?.error ? 'warning' : tone
     orca.host.call('statusBar.update', { id: 'status', text, tone: errorTone,
-      tooltip: s.reason || (s.lastScan?.error ? `Last check failed: ${s.lastScan.error}` : 'Needs Review is watching the board') }).catch(() => {})
+      tooltip: s.reason || (s.lastScan?.error ? `Last check failed: ${s.lastScan.error}` : 'Status Updater is watching the board') }).catch(() => {})
     return s
   }
 
@@ -191,10 +191,10 @@ export default function activate(orca) {
   orca.panels.handle('setup.download', () => startDownload())
   orca.panels.handle('setup.cancel', () => { download?.controller.abort(); return publish() })
   orca.panels.handle('scan.now', async () => { await scanNow(); return publish() })
-  orca.commands.register('needs-review.scan', async () => { await scanNow(); const s = await publish(); return s.lastScan?.error ? `Check failed: ${s.lastScan.error}` : 'Board checked.' })
-  orca.commands.register('needs-review.open', async () => {
+  orca.commands.register('status-updater.scan', async () => { await scanNow(); const s = await publish(); return s.lastScan?.error ? `Check failed: ${s.lastScan.error}` : 'Board checked.' })
+  orca.commands.register('status-updater.open', async () => {
     const s = await publish()
-    return s.reason || `Needs Review: ${s.mode}. Open the Needs Review panel in the right sidebar for details.`
+    return s.reason || `Status Updater: ${s.mode}. Open the Status Updater panel in the right sidebar for details.`
   })
 
   const events = orca.events.on('agent.status.changed', async (event) => {

@@ -1,12 +1,12 @@
 {
   "manifestVersion": 2,
-  "id": "needs-review",
-  "name": "Needs Review",
-  "version": "0.1.0",
+  "id": "status-updater",
+  "name": "Status Updater",
+  "version": "0.2.0",
   "publisher": "j-nack",
   "description": "Moves Work Board cards for you: to Needs Review when an agent's reply needs you, back to In Progress when work starts, and to Done when it is closed out. A small AI model runs on your Mac; nothing leaves it.",
   "license": "MIT",
-  "repository": "https://github.com/j-nack/orca-needs-review",
+  "repository": "https://github.com/j-nack/orca-status-updater",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -29,8 +29,8 @@
     ],
     "panels": [
       {
-        "id": "needs-review",
-        "title": "Needs Review",
+        "id": "status-updater",
+        "title": "Status Updater",
         "icon": "bot",
         "entry": "src/panel.tsx",
         "ui": "components"
@@ -38,21 +38,21 @@
     ],
     "commands": [
       {
-        "id": "needs-review.scan",
-        "title": "Needs Review: Check the board now"
+        "id": "status-updater.scan",
+        "title": "Status Updater: Check the board now"
       },
       {
-        "id": "needs-review.open",
-        "title": "Needs Review: Show status"
+        "id": "status-updater.open",
+        "title": "Status Updater: Show status"
       }
     ],
     "statusBarItems": [
       {
         "id": "status",
-        "text": "Needs Review",
+        "text": "Status Updater",
         "icon": "bot",
-        "tooltip": "Needs Review",
-        "command": "needs-review.open"
+        "tooltip": "Status Updater",
+        "command": "status-updater.open"
       }
     ],
     "settings": [

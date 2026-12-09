@@ -1,4 +1,4 @@
-# Plan: public "Needs Review" Orca plugin
+# Plan: public "Status Updater" Orca plugin
 
 Decided 2026-12-08: one self-contained plugin; it downloads llama.cpp and the Qwen model itself; submit to Orca's community catalog once it passes on a clean Mac account; build now.
 
@@ -8,7 +8,7 @@ The author's Python watcher: watch.py, classifier.py, provision.py, evaluate.py 
 ## Shape
 - `execution: trusted-worker`, `engines.orca >=1.4.246`, macOS Apple Silicon only. Worker `src/worker.mjs` is plain ESM, no npm dependencies, no build step.
 - Board reads/writes and transcripts go through the `orca` CLI (the host API has no transcript read or board-status write). CLI path: `/Applications/Orca.app/Contents/Resources/bin/orca`, falling back to `orca` on PATH.
-- Data folder: `~/Library/Application Support/Orca Needs Review Plugin/` (state.json, decisions.jsonl, runtime/, model/). Never touches the existing `Orca Needs Review` folder.
+- Data folder: `~/Library/Application Support/Orca Status Updater/` (state.json, decisions.jsonl, runtime/, model/). Never touches the existing `Orca Needs Review` folder.
 - Scheduler replaces launchd + orca-lifecycle: the worker stays alive while enabled (a status bar item keeps it running), scans every 30 s, and runs an extra scan ~1.5 s after an `agent.status.changed` switch into working. One scan at a time (in-process mutex).
 - Instant In Progress logic folds into the worker: the "instant resume" notes become an in-memory queue the watcher drains at the start of each scan.
 - First run: a components panel shows RAM, the recommended model (4B at <=24 GB, 9B above), sizes, and a Download button with progress. Nothing downloads without that click. Files are SHA-256 checked (pins from provision.py).
@@ -31,4 +31,4 @@ The author's Python watcher: watch.py, classifier.py, provision.py, evaluate.py 
 2. Worker, panel, manifest, README; `orca plugin validate/check/test`.
 3. Dev-load on this Mac in preview mode (legacy watcher present) and confirm it logs the same decisions the live watcher makes.
 4. Clean-account test: needs a second macOS login with Orca installed (Josh creates it).
-5. Push to github.com/j-nack/orca-needs-review, tag v0.1.0, `orca-plugin` topic, submit the catalog entry.
+5. Push to github.com/j-nack/orca-status-updater, tag v0.1.0, `orca-plugin` topic, submit the catalog entry.

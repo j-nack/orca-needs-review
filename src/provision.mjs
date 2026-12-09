@@ -36,7 +36,7 @@ const CONNECT_TIMEOUT_MS = 15000;
 const STALL_TIMEOUT_MS = 60000;
 
 export class UnsupportedPlatformError extends Error {
-  constructor() { super("Orca Needs Review requires an Apple Silicon Mac."); this.name = "UnsupportedPlatformError"; }
+  constructor() { super("Status Updater requires an Apple Silicon Mac."); this.name = "UnsupportedPlatformError"; }
 }
 
 export class ChecksumError extends Error {

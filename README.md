@@ -1,6 +1,6 @@
-# Needs Review — an Orca plugin
+# Status Updater — an Orca plugin
 
-Keeps your Orca Work Board up to date while your agents work:
+Keeps the status of your Orca Work Board cards up to date while your agents work:
 
 - **To Needs Review** when an agent is waiting on you, or its final reply hands you a decision, a question, finished work to look over, or a PR ready to merge.
 - **Back to In Progress** within about a second when a new turn starts on that card.
@@ -19,17 +19,17 @@ A small AI model (Qwen3.5, via llama.cpp) reads each finished reply **on your Ma
 ## Install
 
 ```sh
-orca plugin install j-nack/orca-needs-review
+orca plugin install j-nack/orca-status-updater
 ```
 
-Orca lists what the plugin can do and asks you to approve it. Then open the **Needs Review** panel in the right sidebar and press **Download**. The plugin picks the model by memory:
+Orca lists what the plugin can do and asks you to approve it. Then open the **Status Updater** panel in the right sidebar and press **Download**. The plugin picks the model by memory:
 
 | Your Mac's memory | Model | Download |
 | --- | --- | --- |
 | 24 GB or less | Qwen3.5 4B (Q4_K_M) | 2.7 GB |
 | More than 24 GB | Qwen3.5 9B (Q4_K_M) | 5.7 GB |
 
-You can override the choice in Settings → Plugins → Needs Review. Files come from the official [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and [Hugging Face](https://huggingface.co/unsloth), and each is checked against a pinned SHA-256 fingerprint before use.
+You can override the choice in Settings → Plugins → Status Updater. Files come from the official [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and [Hugging Face](https://huggingface.co/unsloth), and each is checked against a pinned SHA-256 fingerprint before use.
 
 ## How it works
 
@@ -40,7 +40,7 @@ The plugin's worker checks the board every 30 seconds while Orca is open, and ag
 - **Move cards**: turn off to run in preview mode. It logs what it would do without moving anything.
 - **Model**: Auto, Small (4B) or Standard (9B).
 
-**Files** live in `~/Library/Application Support/Orca Needs Review Plugin/`:
+**Files** live in `~/Library/Application Support/Orca Status Updater/`:
 
 | File | What it holds |
 | --- | --- |
@@ -48,13 +48,13 @@ The plugin's worker checks the board every 30 seconds while Orca is open, and ag
 | `state.json` | Which turns it has already read, and which cards it put in Needs Review. |
 | `runtime/`, `model/` | llama.cpp and the model file. |
 
-Plugin logs: `orca plugin logs j-nack.needs-review`.
+Plugin logs: `orca plugin logs j-nack.status-updater`.
 
 ## Uninstall
 
 ```sh
-orca plugin uninstall j-nack.needs-review
-rm -rf ~/Library/Application\ Support/Orca\ Needs\ Review\ Plugin
+orca plugin uninstall j-nack.status-updater
+rm -rf ~/Library/Application\ Support/Orca\ Status\ Updater
 ```
 
 ## Develop

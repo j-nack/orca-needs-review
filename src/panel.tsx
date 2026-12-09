@@ -1,4 +1,4 @@
-// Needs Review panel: first-run setup (download the model) and what the watcher is doing.
+// Status Updater panel: first-run setup (download the model) and what the watcher is doing.
 import {
   atom, Badge, Button, Callout, Heading, KeyValue, plugin, Progress, read, RelativeTime, Row, set, Stack, Text,
   type PanelContext,
@@ -36,7 +36,7 @@ export default function Panel() {
   return (
     <Stack gap="md">
       <Row justify="between">
-        <Heading>Needs Review</Heading>
+        <Heading>Status Updater</Heading>
         <Badge tone={tone}>{label}</Badge>
       </Row>
       {s.reason ? <Callout tone={s.mode === 'unsupported' ? 'danger' : 'neutral'}>{s.reason}</Callout> : null}
